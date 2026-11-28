@@ -2,7 +2,7 @@
 
 All notable changes to `disslucc` are documented here.
 
-## [0.5.1] -- 2026-11-07
+## [0.5.1] -- 2026-11-28
 
 ### Changed
 - Dependency: `dissmodel>=0.6.4,<0.8.0` (was `<0.7.0`), so `disslucc` installs
