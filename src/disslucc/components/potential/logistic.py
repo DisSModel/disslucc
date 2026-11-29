@@ -141,3 +141,111 @@ class PotentialDLogisticRegressionNeighAttract(PotentialDLogisticRegression):
                     attracted = base * (num / (total * p))
                 pot = np.where(num <= total * p - 1, base, attracted)
                 self.backend.arrays[lu + "_pot"] = np.where(mask, pot, self.backend.get(lu + "_pot"))
+
+
+class PotentialDLogisticRegressionNeighAttractRepulsion(PotentialDLogisticRegression):
+    """
+    RASTER port of LuccME's ``PotentialDLogisticRegressionNeighAttractRepulsion``
+    (``lua/PotentialDLogisticRegressionNeighAttractRepulsion.lua``), used by Lab19
+    and Lab20. For each cell and class ``lu``, with ``p = perc_neighbors_use``::
+
+        T    = totalNeigh - 1                 # the Lua's `#cell:getNeighborhood() - 1`
+        d    = p * T
+        w    = 0 if numNeigh < d else (numNeigh - d) / (T - d)
+        tau  = affinity[region][class of the cell][lu] * w      -> written to tau_<lu>
+        pot  = prob + elas * tau                                (elas: elasticity if the cell is in lu)
+        pot *= numNeigh / (T * p)             if numNeigh > T * p - 1
+
+    ``prob`` is the logistic probability of ``PotentialDLogisticRegression``;
+    ``numNeigh``/``totalNeigh`` count existing Moore neighbours
+    (``neighbourhood.neighbour_counts``). ``tau_<lu>`` is what
+    ``AllocationDClueSLike``/``AllocationDClueSNeighOrdering`` add to the
+    potential, ``(1 + tau) * pot``.
+
+    Kept as in the Lua:
+
+    * ``T`` subtracts 1 from a neighbourhood that already excludes the cell
+      (``PotentialDLogisticRegressionNeighAttract`` does not);
+    * the elasticity multiplies ``tau``, so a cell in ``lu`` with no neighbour
+      attraction gets no elasticity at all;
+    * divisions by zero (``T == d``, ``T * p == 0``) give ``inf``/``nan``;
+    * the cell's class is a variable kept across cells: a cell in no class uses
+      the class of the previous cell in ``cs.cells`` order (``cell_order``,
+      default ``terrame_id_order``); if the first cell has none, the Lua fails
+      (here a ``ValueError``).
+    """
+
+    def setup(
+        self,
+        backend,
+        potential_data: list[list[LogisticRegressionSpec]],
+        land_use_types: list[str],
+        region_attr: str = "region",
+        *,
+        affinity_matrix: list[list[list[float]]] | None = None,
+        mask_attr: str = "mask",
+        cell_order: np.ndarray | None = None,
+    ) -> None:
+        if affinity_matrix is None:
+            raise TypeError("affinity_matrix is required (the Lua's affinityMatrix)")
+        for r_idx, region_specs in enumerate(potential_data):
+            for lu, spec in zip(land_use_types, region_specs):
+                if not isinstance(spec, NeighAttractSpec):
+                    raise TypeError(f"region {r_idx + 1}, class {lu!r}: needs a NeighAttractSpec (perc_neighbors_use)")
+        self.affinity = np.asarray(affinity_matrix, dtype=np.float64)
+        n_lu = len(land_use_types)
+        if self.affinity.shape != (len(potential_data), n_lu, n_lu):
+            raise ValueError(
+                f"affinity_matrix must be (regions, classes, classes) = "
+                f"({len(potential_data)}, {n_lu}, {n_lu}), got {self.affinity.shape}"
+            )
+        super().setup(backend, potential_data, land_use_types, region_attr)
+        self.mask_attr = mask_attr
+        self.cell_order = None if cell_order is None else np.asarray(cell_order, dtype=np.int64)
+        for lu in land_use_types:
+            self.backend.set("tau_" + lu, np.zeros(self.shape, dtype=np.float64))
+
+    def _cell_type(self, exists: np.ndarray) -> np.ndarray:
+        """Index of each cell's class; a cell in none takes the previous one's in cs.cells order."""
+        from ..allocation.clue_s_neigh_ordering import terrame_id_order
+
+        is_one = np.stack([self.backend.get(lu).ravel() == 1 for lu in self.land_use_types], axis=1)
+        own = np.where(is_one.any(axis=1), np.argmax(is_one, axis=1), -1)
+        if (own[exists.ravel()] >= 0).all():
+            return own.reshape(self.shape)
+        order = self.cell_order if self.cell_order is not None else terrame_id_order(exists)
+        seq = own[order]
+        if seq[0] < 0:
+            raise ValueError("the first cell (in cs.cells order) is in no class: LuccME fails here too")
+        filled = seq.copy()
+        for k in range(1, filled.size):  # carry the last class forward, as the Lua's variable does
+            if filled[k] < 0:
+                filled[k] = filled[k - 1]
+        own[order] = filled
+        return own.reshape(self.shape)
+
+    def execute(self) -> None:
+        exists = self.backend.arrays.get(self.mask_attr, np.ones(self.shape, dtype=bool)).astype(bool)
+        counts = {lu: neighbour_counts(self.backend.get(lu), exists) for lu in self.land_use_types}
+        cell_type = self._cell_type(exists)
+        super().execute()  # logistic probability in <lu>_reg
+        regions = self.backend.get(self.region_attr)
+        for r_idx, region_specs in enumerate(self.potential_data):
+            mask = regions == r_idx + 1
+            ct = np.clip(cell_type, 0, len(self.land_use_types) - 1)
+            for lu_idx, spec in enumerate(region_specs):
+                lu = self.land_use_types[lu_idx]
+                assert isinstance(spec, NeighAttractSpec)
+                p = spec.perc_neighbors_use
+                num, total = counts[lu]
+                t = (total - 1).astype(np.float64)
+                d = p * t
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    w = np.where(num < d, 0.0, (num - d) / (t - d))
+                    tau = self.affinity[r_idx, ct, lu_idx] * w
+                    prob = self.backend.get(lu + "_reg").astype(np.float64)
+                    elas = np.where(self.backend.get(lu) == 1, spec.elasticity, 0.0)
+                    pot = prob + elas * tau
+                    pot = np.where(num > t * p - 1, pot * (num / (t * p)), pot)
+                self.backend.arrays["tau_" + lu] = np.where(mask, tau, self.backend.get("tau_" + lu))
+                self.backend.arrays[lu + "_pot"] = np.where(mask, pot, self.backend.get(lu + "_pot"))
