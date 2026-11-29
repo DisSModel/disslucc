@@ -52,6 +52,18 @@ class LogisticRegressionSpec:
 
 
 @dataclass
+class InverseDistanceRuleSpec:
+    """
+    Parameters of the inverse-distance rule for one land use class
+    (LuccME's ``PotentialDInverseDistanceRule``, Lab11): ``const`` and one
+    coefficient per driver. No elasticity: the rule does not look at the
+    cell's current class.
+    """
+    const: float
+    betas: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
 class AllocationSpec:
     """Allocation constraints for one land use class."""
     static:     int   = -1   # -1 = follows demand | 0 = free | 1 = fixed

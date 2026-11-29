@@ -17,6 +17,7 @@ from .components.demand import (
     load_demand_csv,
 )
 from .components.potential import (
+    PotentialDInverseDistanceRule,
     PotentialDLogisticRegression,
     PotentialLinearRegression,
     PotentialSpatialLagRegression,
@@ -24,6 +25,7 @@ from .components.potential import (
 from .protocols import DemandProtocol, PotentialProtocol, RegionalPotentialProtocol
 from .schemas import (
     AllocationSpec,
+    InverseDistanceRuleSpec,
     LogisticRegressionSpec,
     RegressionSpec,
     SaturationAllocationSpec,
@@ -45,7 +47,9 @@ __all__ = [
     "DemandInline",
     "DemandPreComputedValues",
     "DemandProtocol",
+    "InverseDistanceRuleSpec",
     "LogisticRegressionSpec",
+    "PotentialDInverseDistanceRule",
     "PotentialDLogisticRegression",
     "PotentialLinearRegression",
     "PotentialProtocol",
