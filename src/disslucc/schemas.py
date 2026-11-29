@@ -74,6 +74,20 @@ class InverseDistanceRuleSpec:
 
 
 @dataclass
+class SampleBasedSpec:
+    """
+    Parameters of LuccME's ``PotentialDSampleBased``/``PotentialCSampleBased``
+    (Lab18, Lab09) for one land use class: the drivers compared with the sample
+    as continuous ranges (``attributes_perc``) and as categories
+    (``attributes_class``), and -- continuous version only -- the share above
+    which a cell is in the sample (``cell_use_percentage``, in percent).
+    """
+    cell_use_percentage: float = 100.0
+    attributes_perc: list[str] = field(default_factory=list)
+    attributes_class: list[str] = field(default_factory=list)
+
+
+@dataclass
 class AllocationSpec:
     """Allocation constraints for one land use class."""
     static:     int   = -1   # -1 = follows demand | 0 = free | 1 = fixed
