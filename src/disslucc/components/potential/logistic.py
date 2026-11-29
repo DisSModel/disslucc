@@ -24,7 +24,8 @@ import numpy as np
 from dissmodel.geo import SyncRasterModel
 from scipy.special import expit
 
-from ...schemas import LogisticRegressionSpec
+from ...schemas import LogisticRegressionSpec, NeighAttractSpec
+from .neighbourhood import neighbour_counts
 
 
 class PotentialDLogisticRegression(SyncRasterModel):
@@ -83,3 +84,60 @@ class PotentialDLogisticRegression(SyncRasterModel):
 
         self.backend.arrays[lu + "_reg"] = np.where(mask, prob, self.backend.get(lu + "_reg"))
         self.backend.arrays[lu + "_pot"] = np.where(mask, pot, self.backend.get(lu + "_pot"))
+
+
+class PotentialDLogisticRegressionNeighAttract(PotentialDLogisticRegression):
+    """
+    RASTER port of LuccME's ``PotentialDLogisticRegressionNeighAttract``
+    (``lua/PotentialDLogisticRegressionNeighAttract.lua``), used by Lab14.
+
+    The logistic potential of ``PotentialDLogisticRegression`` (``prob + elasticity``),
+    multiplied by a neighbour factor when enough neighbours are in the class::
+
+        p = perc_neighbors_use
+        pot = prob + elas                                   if numNeigh <= totalNeigh * p - 1
+            = (prob + elas) * numNeigh / (totalNeigh * p)   otherwise
+
+    ``numNeigh``/``totalNeigh``: existing Moore neighbours in the class / existing
+    Moore neighbours (``neighbourhood.neighbour_counts``). The ``- 1`` in the
+    threshold is the Lua's: with 8 neighbours and p = 0.5 the factor applies
+    from 4 neighbours on, and it is then >= 1.
+
+    Kept as in the Lua: with ``totalNeigh * p == 0`` (an isolated cell, or
+    p = 0 as in the Lua's own documentation example) the second branch divides
+    by zero, giving ``inf`` or ``nan``. Cells that exist are the ``mask_attr``
+    array (all cells when it is absent).
+    """
+
+    def setup(
+        self,
+        backend,
+        potential_data: list[list[LogisticRegressionSpec]],
+        land_use_types: list[str],
+        region_attr: str = "region",
+        mask_attr: str = "mask",
+    ) -> None:
+        for r_idx, region_specs in enumerate(potential_data):
+            for lu, spec in zip(land_use_types, region_specs):
+                if not isinstance(spec, NeighAttractSpec):
+                    raise TypeError(f"region {r_idx + 1}, class {lu!r}: needs a NeighAttractSpec (perc_neighbors_use)")
+        super().setup(backend, potential_data, land_use_types, region_attr)
+        self.mask_attr = mask_attr
+
+    def execute(self) -> None:
+        exists = self.backend.arrays.get(self.mask_attr, np.ones(self.shape, dtype=bool)).astype(bool)
+        # Counts from the classes at the start of the step, before any potential is written.
+        counts = {lu: neighbour_counts(self.backend.get(lu), exists) for lu in self.land_use_types}
+        super().execute()  # prob + elasticity in <lu>_pot, prob in <lu>_reg
+        for r_idx, region_specs in enumerate(self.potential_data):
+            mask = self.backend.get(self.region_attr) == r_idx + 1
+            for lu_idx, spec in enumerate(region_specs):
+                lu = self.land_use_types[lu_idx]
+                num, total = counts[lu]
+                assert isinstance(spec, NeighAttractSpec)
+                p = spec.perc_neighbors_use
+                base = self.backend.get(lu + "_pot").astype(np.float64)
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    attracted = base * (num / (total * p))
+                pot = np.where(num <= total * p - 1, base, attracted)
+                self.backend.arrays[lu + "_pot"] = np.where(mask, pot, self.backend.get(lu + "_pot"))

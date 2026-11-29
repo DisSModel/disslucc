@@ -16,7 +16,7 @@ from disslucc import (
     PotentialDInverseDistanceRule,
     PotentialDNeighInverseDistanceRule,
 )
-from disslucc.components.potential.inverse_distance import neighbour_share
+from disslucc.components.potential.neighbourhood import neighbour_share
 
 LUS = ["f", "d", "o"]
 

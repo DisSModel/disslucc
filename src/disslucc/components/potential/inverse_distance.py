@@ -18,9 +18,10 @@ class nor the step, so the potential is the same in every step.
 from __future__ import annotations
 
 import numpy as np
-from dissmodel.geo import RasterBackend, SyncRasterModel
+from dissmodel.geo import SyncRasterModel
 
 from ...schemas import InverseDistanceRuleSpec
+from .neighbourhood import neighbour_share
 
 
 class PotentialDInverseDistanceRule(SyncRasterModel):
@@ -80,27 +81,6 @@ class PotentialDInverseDistanceRule(SyncRasterModel):
         return total
 
 
-# Moore neighbourhood, the cell itself excluded (TerraME's default createNeighborhood()).
-MOORE = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
-
-
-def neighbour_share(is_class: np.ndarray, exists: np.ndarray) -> np.ndarray:
-    """Share of a cell's existing Moore neighbours whose class is 1; 0 for a cell with no neighbour.
-
-    Only cells that exist are neighbours (in LuccME, cells outside the cellular
-    space do not exist), so a border cell has fewer than 8.
-    """
-    exists = np.asarray(exists, dtype=bool)
-    in_class = exists & (np.asarray(is_class) == 1)
-    num = np.zeros(exists.shape, dtype=np.int64)
-    total = np.zeros(exists.shape, dtype=np.int64)
-    for dr, dc in MOORE:
-        num += RasterBackend.shift2d(in_class, dr, dc)
-        total += RasterBackend.shift2d(exists, dr, dc)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return np.where(total > 0, num / np.where(total > 0, total, 1), 0.0)
-
-
 class PotentialDNeighInverseDistanceRule(PotentialDInverseDistanceRule):
     """
     RASTER port of LuccME's ``PotentialDNeighInverseDistanceRule``
@@ -109,7 +89,7 @@ class PotentialDNeighInverseDistanceRule(PotentialDInverseDistanceRule):
         pot = numNeigh / totalNeigh + min(sum_k term_k, 1)
 
     ``numNeigh / totalNeigh`` is the share of the cell's Moore neighbours that
-    are currently in the class (see ``neighbour_share``); the second part is
+    are currently in the class (``neighbourhood.neighbour_share``); the second part is
     ``PotentialDInverseDistanceRule``'s rule. Only the rule is capped at 1, so
     the potential can exceed 1, as in the Lua. The share follows the current
     classes, so unlike Lab11 the potential changes from step to step.

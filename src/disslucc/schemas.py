@@ -52,6 +52,16 @@ class LogisticRegressionSpec:
 
 
 @dataclass
+class NeighAttractSpec(LogisticRegressionSpec):
+    """
+    LogisticRegressionSpec plus the neighbour-attraction threshold of LuccME's
+    ``PotentialDLogisticRegressionNeighAttract`` (Lab14). ``perc_neighbors_use``
+    is the Lua's ``percNeighborsUse``; required, as in the Lua.
+    """
+    perc_neighbors_use: float = field(kw_only=True)
+
+
+@dataclass
 class InverseDistanceRuleSpec:
     """
     Parameters of the inverse-distance rule for one land use class
