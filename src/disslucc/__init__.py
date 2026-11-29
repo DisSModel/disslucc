@@ -19,6 +19,7 @@ from .components.demand import (
 from .components.potential import (
     PotentialDInverseDistanceRule,
     PotentialDLogisticRegression,
+    PotentialDNeighInverseDistanceRule,
     PotentialLinearRegression,
     PotentialSpatialLagRegression,
 )
@@ -51,6 +52,7 @@ __all__ = [
     "LogisticRegressionSpec",
     "PotentialDInverseDistanceRule",
     "PotentialDLogisticRegression",
+    "PotentialDNeighInverseDistanceRule",
     "PotentialLinearRegression",
     "PotentialProtocol",
     "PotentialSpatialLagRegression",

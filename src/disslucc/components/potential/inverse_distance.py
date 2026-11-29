@@ -18,7 +18,7 @@ class nor the step, so the potential is the same in every step.
 from __future__ import annotations
 
 import numpy as np
-from dissmodel.geo import SyncRasterModel
+from dissmodel.geo import RasterBackend, SyncRasterModel
 
 from ...schemas import InverseDistanceRuleSpec
 
@@ -78,3 +78,62 @@ class PotentialDInverseDistanceRule(SyncRasterModel):
             # Same order of operations as the Lua, `coef * 1 / cell[var] * const`.
             total += np.where(positive, (beta / safe) * spec.const, spec.const)
         return total
+
+
+# Moore neighbourhood, the cell itself excluded (TerraME's default createNeighborhood()).
+MOORE = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+
+def neighbour_share(is_class: np.ndarray, exists: np.ndarray) -> np.ndarray:
+    """Share of a cell's existing Moore neighbours whose class is 1; 0 for a cell with no neighbour.
+
+    Only cells that exist are neighbours (in LuccME, cells outside the cellular
+    space do not exist), so a border cell has fewer than 8.
+    """
+    exists = np.asarray(exists, dtype=bool)
+    in_class = exists & (np.asarray(is_class) == 1)
+    num = np.zeros(exists.shape, dtype=np.int64)
+    total = np.zeros(exists.shape, dtype=np.int64)
+    for dr, dc in MOORE:
+        num += RasterBackend.shift2d(in_class, dr, dc)
+        total += RasterBackend.shift2d(exists, dr, dc)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(total > 0, num / np.where(total > 0, total, 1), 0.0)
+
+
+class PotentialDNeighInverseDistanceRule(PotentialDInverseDistanceRule):
+    """
+    RASTER port of LuccME's ``PotentialDNeighInverseDistanceRule``
+    (``lua/PotentialDNeighInverseDistanceRule.lua``), used by Lab12::
+
+        pot = numNeigh / totalNeigh + min(sum_k term_k, 1)
+
+    ``numNeigh / totalNeigh`` is the share of the cell's Moore neighbours that
+    are currently in the class (see ``neighbour_share``); the second part is
+    ``PotentialDInverseDistanceRule``'s rule. Only the rule is capped at 1, so
+    the potential can exceed 1, as in the Lua. The share follows the current
+    classes, so unlike Lab11 the potential changes from step to step.
+
+    Cells that exist are the ``mask_attr`` array (all cells when it is absent).
+    """
+
+    def setup(
+        self,
+        backend,
+        potential_data: list[list[InverseDistanceRuleSpec]],
+        land_use_types: list[str],
+        region_attr: str = "region",
+        mask_attr: str = "mask",
+    ) -> None:
+        super().setup(backend, potential_data, land_use_types, region_attr)
+        self.mask_attr = mask_attr
+
+    def execute(self) -> None:
+        exists = self.backend.arrays.get(self.mask_attr, np.ones(self.shape, dtype=bool)).astype(bool)
+        shares = {lu: neighbour_share(self.backend.get(lu), exists) for lu in self.land_use_types}
+        for r_idx, region_specs in enumerate(self.potential_data):
+            mask = self.backend.get(self.region_attr) == r_idx + 1
+            for lu_idx, spec in enumerate(region_specs):
+                lu = self.land_use_types[lu_idx]
+                pot = shares[lu] + np.minimum(self.rule(spec, self.backend.get), 1.0)
+                self.backend.arrays[lu + "_pot"] = np.where(mask, pot, self.backend.get(lu + "_pot"))
