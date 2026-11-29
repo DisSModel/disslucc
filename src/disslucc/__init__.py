@@ -3,7 +3,12 @@ disslucc -- raster-only, "script-first" port of disslucc-continuous
 (main branch). See README for what was simplified and what wasn't
 (the CLUE algorithm itself is faithful to the original).
 """
-from .components.allocation import AllocationClueLike, AllocationClueLikeSaturation, AllocationDClueSLike
+from .components.allocation import (
+    AllocationClueLike,
+    AllocationClueLikeSaturation,
+    AllocationDClueSLike,
+    AllocationDSimpleOrdering,
+)
 from .components.demand import (
     DemandComputeThreeDates,
     DemandComputeTwoDates,
@@ -33,6 +38,7 @@ __all__ = [
     "AllocationClueLike",
     "AllocationClueLikeSaturation",
     "AllocationDClueSLike",
+    "AllocationDSimpleOrdering",
     "AllocationSpec",
     "DemandComputeThreeDates",
     "DemandComputeTwoDates",
