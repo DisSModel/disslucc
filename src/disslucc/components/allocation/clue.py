@@ -57,6 +57,7 @@ class AllocationClueLike(SyncRasterModel):
         max_elasticity:      float = 1.5,
         allocation_data:     list[AllocationSpec] | None = None,
         cell_correction:     bool = True,
+        land_use_no_data:    str | None = None,
     ) -> None:
         super().setup(backend)
         self.demand             = demand
@@ -64,6 +65,9 @@ class AllocationClueLike(SyncRasterModel):
         self.land_use_types     = land_use_types
         self.static              = static
         self.complementar_lu     = complementar_lu
+        # LuccME's landUseNoData: never the class that absorbs a cell's excess
+        # in _apply_complementar (LuccME's `lu ~= luccMEModel.landUseNoData`).
+        self.land_use_no_data    = land_use_no_data
         self.cell_area           = cell_area
         self.max_difference      = max_difference
         self.max_iteration       = max_iteration
@@ -256,29 +260,21 @@ class AllocationClueLike(SyncRasterModel):
         comp_original = self.backend.get(self.complementar_lu).astype(np.float32)
         self.backend.arrays[self.complementar_lu] = np.where(mask, comp, comp_original)
 
-        # NOTE: this whole branch is unexercised by every scenario in this
-        # repository -- instrumented Lab1's 7 steps and `deficit.any()` was
-        # never True. No test proves it behaves correctly, as-is or fixed.
+        # When the other classes sum to more than 1, LuccME sets the complementary
+        # class to 0 and takes the excess from the largest of the others, never
+        # from landUseNoData:
         #
-        # `no_data` is also dead on arrival: `land_use_no_data` is a
-        # PotentialLinearRegression.setup() parameter (see potential/linear.py)
-        # that AllocationClueLike.setup() never accepts, so
-        # `getattr(self, "land_use_no_data", None)` is always None here, and
-        # `lu != None` is always True -- the filter below never actually
-        # excludes anything. In Lab1, `land_use_no_data="outros"` and
-        # `static["outros"] == 1` happen to name the same class, which is
-        # almost certainly the real intent: protect the region's fixed/static
-        # class from being reduced just to close this deficit, the same way
-        # `_compute_change`/`_correct_cell_change` already protect it via
-        # `self.static[lu] == 1` / `is_static`. If this branch is ever made
-        # reachable (a synthetic scenario that forces `deficit.any()`), fix
-        # the criterion to `self.static[lu] != 1`, not to wiring
-        # `land_use_no_data` through -- that would still be the wrong
-        # protection, just no longer silently broken.
+        #     if lu ~= luccMEModel.landUseNoData and cell[lu] > biggerLuValue then ...
+        #     cell[biggerLu] = cell[biggerLu] + cell[complementarLU]   -- (1 - total) < 0
+        #
+        # with no clip at 0 (if the excess is larger than that class, the Lua
+        # leaves it negative; kept). Lab09 is the first lab that reaches this
+        # branch: csAC cells whose f runs out while d keeps growing; TerraME
+        # holds `outros` (the no-data class) and stops d at 1 - outros.
+        # Without land_use_no_data every other class is eligible, as before.
         deficit = np.maximum(0.0, total - 1.0)
         if deficit.any():
-            no_data  = getattr(self, "land_use_no_data", None)
-            eligible = [lu for lu in others if lu != no_data]
+            eligible = [lu for lu in others if lu != self.land_use_no_data]
             if eligible:
                 stacked = np.stack(
                     [self.backend.get(lu).astype(np.float32) for lu in eligible], axis=0
@@ -288,6 +284,6 @@ class AllocationClueLike(SyncRasterModel):
                     deficit_mask = (biggest == i) & (deficit > 0) & mask
                     self.backend.arrays[lu] = np.where(
                         deficit_mask,
-                        np.maximum(0.0, self.backend.get(lu) - deficit),
+                        self.backend.get(lu) - deficit,
                         self.backend.get(lu),
                     )
