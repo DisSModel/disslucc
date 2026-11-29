@@ -112,6 +112,7 @@ class AllocationDClueSLike(SyncRasterModel):
             scores = np.where(allowed, scores, -np.inf)
 
             best_lu_idx = np.argmax(scores, axis=1)  # (n_cells,)
+            self._on_iteration(best_lu_idx)
 
             for j, lu in enumerate(lu_types):
                 new_arr = (best_lu_idx == j).astype(np.float32).reshape(self.shape)
@@ -134,6 +135,13 @@ class AllocationDClueSLike(SyncRasterModel):
 
             for j, lu in enumerate(lu_types):
                 iter_vec[j] += diff[lu] * self.factor_iteration
+
+    def _on_iteration(self, best_lu_idx: np.ndarray) -> None:
+        """Called with each pass's class per cell (flat, all cells); no-op here.
+
+        A hook for subclasses that track more than the final classes
+        (AllocationDClueSNeighOrdering keeps LuccME's ``<lu>_out``).
+        """
 
     def _calc_diff(self, mask: np.ndarray) -> dict[str, float]:
         return {

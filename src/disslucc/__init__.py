@@ -7,6 +7,7 @@ from .components.allocation import (
     AllocationClueLike,
     AllocationClueLikeSaturation,
     AllocationDClueSLike,
+    AllocationDClueSNeighOrdering,
     AllocationDSimpleOrdering,
 )
 from .components.demand import (
@@ -43,6 +44,7 @@ __all__ = [
     "AllocationClueLike",
     "AllocationClueLikeSaturation",
     "AllocationDClueSLike",
+    "AllocationDClueSNeighOrdering",
     "AllocationDSimpleOrdering",
     "AllocationSpec",
     "DemandComputeThreeDates",
