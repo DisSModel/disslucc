@@ -122,6 +122,27 @@ class SpatialLagRegressionSpec:
     newconst: float = field(default=0.0, init=False, repr=False, compare=False)
 
 
+
+@dataclass
+class RoadsModelSpec:
+    """
+    LuccME's ``roadsModel`` of ``PotentialCSpatialLagLinearRegressionMix`` (Lab08):
+    an alternative linear regression (``const`` + ``betas``, no spatial lag)
+    that replaces a cell's regression for 3 years once one of ``attrs`` drops
+    (``change`` < 0) or rises (``change`` > 0) by more than ``|change|`` from
+    the previous step -- e.g. a new road. ``change = 0`` never switches.
+    """
+    attrs:  list[str] = field(default_factory=list)
+    const:  float = 0.0
+    change: float = 0.0
+    betas:  dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
+class SpatialLagMixSpec(SpatialLagRegressionSpec):
+    """SpatialLagRegressionSpec plus an optional ``roads_model`` (Lab08)."""
+    roads_model: RoadsModelSpec | None = None
+
 @dataclass
 class SaturationAllocationSpec:
     """

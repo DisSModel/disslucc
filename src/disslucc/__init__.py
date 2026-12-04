@@ -19,6 +19,7 @@ from .components.demand import (
 )
 from .components.potential import (
     PotentialCSampleBased,
+    PotentialCSpatialLagLinearRegressionMix,
     PotentialDInverseDistanceRule,
     PotentialDLogisticRegression,
     PotentialDLogisticRegressionNeighAttract,
@@ -35,8 +36,10 @@ from .schemas import (
     LogisticRegressionSpec,
     NeighAttractSpec,
     RegressionSpec,
+    RoadsModelSpec,
     SampleBasedSpec,
     SaturationAllocationSpec,
+    SpatialLagMixSpec,
     SpatialLagRegressionSpec,
 )
 from .validation import confusion_metrics, pontius_millones
@@ -60,6 +63,7 @@ __all__ = [
     "LogisticRegressionSpec",
     "NeighAttractSpec",
     "PotentialCSampleBased",
+    "PotentialCSpatialLagLinearRegressionMix",
     "PotentialDInverseDistanceRule",
     "PotentialDLogisticRegression",
     "PotentialDLogisticRegressionNeighAttract",
@@ -71,8 +75,10 @@ __all__ = [
     "PotentialSpatialLagRegression",
     "RegionalPotentialProtocol",
     "RegressionSpec",
+    "RoadsModelSpec",
     "SampleBasedSpec",
     "SaturationAllocationSpec",
+    "SpatialLagMixSpec",
     "SpatialLagRegressionSpec",
     "confusion_metrics",
     "load_demand_csv",
