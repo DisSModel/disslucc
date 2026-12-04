@@ -12,12 +12,15 @@ as many as its demand. ``max_difference`` only checks the result afterwards.
 from __future__ import annotations
 
 import math
+import warnings
 from typing import cast
 
 import numpy as np
 from dissmodel.geo import SyncRasterModel
 
 from ...protocols import DemandProtocol
+from .clue_s_neigh_ordering import terrame_id_order
+from .lua_sort import lua_sort_indices
 
 
 class AllocationDSimpleOrdering(SyncRasterModel):
@@ -46,10 +49,14 @@ class AllocationDSimpleOrdering(SyncRasterModel):
     * Cells whose current class is ``land_use_no_data`` never change, and no class
       is allocated to ``land_use_no_data`` itself.
 
-    Ties in ``<lu>_pot``: LuccME sorts with a TerraME ``Trajectory``, whose
-    order for equal potentials is not documented. Here ties keep raster
-    (row-major) order (a stable sort). In Lab13 no two cells share a potential,
-    so this never decides a cell there.
+    Ties in ``<lu>_pot``: LuccME sorts with a TerraME ``Trajectory``, i.e.
+    Lua 5.3's ``table.sort(cells, greater)`` on the candidates in ``cs.cells``
+    order -- a quicksort, not stable. The same algorithm is used here
+    (``lua_sort``), on the candidates in ``cell_order`` (default: TerraME's,
+    ``terrame_id_order``), so equal potentials come out as in TerraME. Lab10,
+    whose neighbour shares have many ties, needs it; Lab11-Lab13 have none.
+    If Lua would have drawn a clock-based pivot (very unbalanced partitions),
+    the order cannot be reproduced -- not even by TerraME -- and a warning says so.
     """
 
     def setup(
@@ -60,6 +67,7 @@ class AllocationDSimpleOrdering(SyncRasterModel):
         land_use_no_data: str | None = None,
         cell_area: float = 1.0,
         max_difference: float = 0.0,
+        cell_order: np.ndarray | None = None,
     ) -> None:
         super().setup(backend)
         if land_use_no_data is not None and land_use_no_data not in land_use_types:
@@ -69,6 +77,7 @@ class AllocationDSimpleOrdering(SyncRasterModel):
         self.land_use_no_data = land_use_no_data
         self.cell_area = cell_area
         self.max_difference = max_difference
+        self.cell_order = None if cell_order is None else np.asarray(cell_order, dtype=np.int64)
         # No convergence loop: nothing to count. Kept so the step record has
         # the same attributes as the other allocations.
         self.iterations_per_step: list[int] = []
@@ -82,8 +91,8 @@ class AllocationDSimpleOrdering(SyncRasterModel):
 
     def execute(self) -> None:
         lu_types = self.land_use_types
-        mask = self._mask().ravel()
-        cells = np.flatnonzero(mask)
+        # cs.cells order: the order the Lua's Trajectory receives the candidates in
+        cells = self.cell_order if self.cell_order is not None else terrame_id_order(self._mask())
 
         # Current class: the first class equal to 1 (LuccME's currentUse);
         # -1 for a cell with none.
@@ -103,9 +112,15 @@ class AllocationDSimpleOrdering(SyncRasterModel):
             dem = float(self.demand.get_current_lu_demand(j))
             n = max(0, min(math.floor(dem), math.floor(idx.size * self.cell_area), idx.size))
             if n:
-                pot = self.backend.get(lu + "_pot").ravel()[cells[idx]]
-                order = np.argsort(-pot, kind="stable")
-                chosen = idx[order[:n]]
+                pot = self.backend.get(lu + "_pot").ravel()[cells[idx]].astype(np.float64)
+                order, randomized = lua_sort_indices(pot.tolist())
+                if randomized:
+                    warnings.warn(
+                        f"step {int(self.env.now())}, class {lu!r}: Lua 5.3 would draw a clock-based pivot "
+                        "here; cells with equal potentials may not come out as in TerraME",
+                        RuntimeWarning, stacklevel=2,
+                    )
+                chosen = idx[np.asarray(order[:n], dtype=np.int64)]
                 sim[chosen] = j
                 free[chosen] = False
             total_diff += abs(dem - n * self.cell_area)

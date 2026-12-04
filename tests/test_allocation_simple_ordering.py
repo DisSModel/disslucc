@@ -101,7 +101,9 @@ def test_fractional_demand_rounds_down():
     assert alloc.difference_per_step == pytest.approx([0.9 + 0.2])
 
 
-def test_ties_keep_raster_order():
+def test_ties_follow_lua_table_sort():
+    # 2 x 2, all equal: candidates in TerraME id order (C0L0, C0L1, C1L0, C1L1); Lua 5.3's
+    # quicksort moves C1L0 ahead of C0L1, so the top row gets f
     uses = [[F, F], [F, F]]
     f_pot = [[0.5, 0.5], [0.5, 0.5]]
     out, _ = _run(uses, [f_pot, np.zeros((2, 2)), np.zeros((2, 2))], demand=[2, 2, 0], no_data="o")

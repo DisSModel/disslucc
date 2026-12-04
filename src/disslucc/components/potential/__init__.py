@@ -5,6 +5,7 @@ from .logistic import (
     PotentialDLogisticRegressionNeighAttract,
     PotentialDLogisticRegressionNeighAttractRepulsion,
 )
+from .neigh_simple_rule import PotentialDNeighSimpleRule
 from .sample_based import PotentialCSampleBased, PotentialDSampleBased
 from .spatial_lag import PotentialCSpatialLagLinearRegressionMix, PotentialSpatialLagRegression
 
@@ -16,6 +17,7 @@ __all__ = [
     "PotentialDLogisticRegressionNeighAttract",
     "PotentialDLogisticRegressionNeighAttractRepulsion",
     "PotentialDNeighInverseDistanceRule",
+    "PotentialDNeighSimpleRule",
     "PotentialDSampleBased",
     "PotentialLinearRegression",
     "PotentialSpatialLagRegression",
