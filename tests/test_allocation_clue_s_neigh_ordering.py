@@ -12,7 +12,8 @@ from dissmodel.core import Environment
 from dissmodel.geo.raster.backend import RasterBackend
 
 from disslucc import AllocationDClueSLike, AllocationDClueSNeighOrdering
-from disslucc.components.allocation.clue_s_neigh_ordering import bubble_out, terrame_id_order
+from disslucc.cellspace import terrame_id_order
+from disslucc.components.allocation.clue_s_neigh_ordering import bubble_out
 
 
 def _literal(out, key):

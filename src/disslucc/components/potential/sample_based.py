@@ -34,6 +34,7 @@ from __future__ import annotations
 import numpy as np
 from dissmodel.geo import SyncRasterModel
 
+from ...cellspace import exists_mask, terrame_id_order
 from ...schemas import SampleBasedSpec
 
 MAX_CLASS_VALUES = 75  # the Lua's preallocated `values` tables
@@ -126,12 +127,9 @@ class PotentialDSampleBased(SyncRasterModel):
         return np.asarray(lu_values == 1)
 
     def _cells(self) -> np.ndarray:
-        from ..allocation.clue_s_neigh_ordering import terrame_id_order
-
         if self.cell_order is not None:
             return self.cell_order
-        exists = self.backend.arrays.get(self.mask_attr, np.ones(self.shape, dtype=bool)).astype(bool)
-        return terrame_id_order(exists)
+        return terrame_id_order(exists_mask(self.backend, self.mask_attr, self.shape))
 
     def execute(self) -> None:
         for r_idx in range(len(self.potential_data)):

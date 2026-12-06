@@ -24,6 +24,7 @@ import numpy as np
 from dissmodel.geo import SyncRasterModel
 from scipy.special import expit
 
+from ...cellspace import exists_mask, terrame_id_order
 from ...schemas import LogisticRegressionSpec, NeighAttractSpec
 from .neighbourhood import neighbour_counts
 
@@ -125,7 +126,7 @@ class PotentialDLogisticRegressionNeighAttract(PotentialDLogisticRegression):
         self.mask_attr = mask_attr
 
     def execute(self) -> None:
-        exists = self.backend.arrays.get(self.mask_attr, np.ones(self.shape, dtype=bool)).astype(bool)
+        exists = exists_mask(self.backend, self.mask_attr, self.shape)
         # Counts from the classes at the start of the step, before any potential is written.
         counts = {lu: neighbour_counts(self.backend.get(lu), exists) for lu in self.land_use_types}
         super().execute()  # prob + elasticity in <lu>_pot, prob in <lu>_reg
@@ -207,8 +208,6 @@ class PotentialDLogisticRegressionNeighAttractRepulsion(PotentialDLogisticRegres
 
     def _cell_type(self, exists: np.ndarray) -> np.ndarray:
         """Index of each cell's class; a cell in none takes the previous one's in cs.cells order."""
-        from ..allocation.clue_s_neigh_ordering import terrame_id_order
-
         is_one = np.stack([self.backend.get(lu).ravel() == 1 for lu in self.land_use_types], axis=1)
         own = np.where(is_one.any(axis=1), np.argmax(is_one, axis=1), -1)
         if (own[exists.ravel()] >= 0).all():
@@ -225,7 +224,7 @@ class PotentialDLogisticRegressionNeighAttractRepulsion(PotentialDLogisticRegres
         return own.reshape(self.shape)
 
     def execute(self) -> None:
-        exists = self.backend.arrays.get(self.mask_attr, np.ones(self.shape, dtype=bool)).astype(bool)
+        exists = exists_mask(self.backend, self.mask_attr, self.shape)
         counts = {lu: neighbour_counts(self.backend.get(lu), exists) for lu in self.land_use_types}
         cell_type = self._cell_type(exists)
         super().execute()  # logistic probability in <lu>_reg

@@ -20,6 +20,7 @@ from __future__ import annotations
 import numpy as np
 from dissmodel.geo import SyncRasterModel
 
+from ...cellspace import exists_mask
 from ...schemas import InverseDistanceRuleSpec
 from .neighbourhood import neighbour_share
 
@@ -109,7 +110,7 @@ class PotentialDNeighInverseDistanceRule(PotentialDInverseDistanceRule):
         self.mask_attr = mask_attr
 
     def execute(self) -> None:
-        exists = self.backend.arrays.get(self.mask_attr, np.ones(self.shape, dtype=bool)).astype(bool)
+        exists = exists_mask(self.backend, self.mask_attr, self.shape)
         shares = {lu: neighbour_share(self.backend.get(lu), exists) for lu in self.land_use_types}
         for r_idx, region_specs in enumerate(self.potential_data):
             mask = self.backend.get(self.region_attr) == r_idx + 1

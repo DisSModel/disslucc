@@ -16,7 +16,10 @@ from __future__ import annotations
 
 import numpy as np
 
+from ...cellspace import terrame_id_order  # re-exported: tests and callers import it from here
 from .clue_s import AllocationDClueSLike
+
+__all__ = ["AllocationDClueSNeighOrdering", "bubble_out", "terrame_id_order"]
 
 
 def bubble_out(out: np.ndarray, key: np.ndarray) -> np.ndarray:
@@ -62,21 +65,6 @@ def _first_moved(key: np.ndarray) -> np.ndarray:
         m[k] = stack[-1] + 1 if stack else 0
         stack.append(k)
     return m
-
-
-def terrame_id_order(mask: np.ndarray) -> np.ndarray:
-    """Flat (row-major) indices of the cells of ``mask``, in the text order of TerraME's cell ids.
-
-    A TerraME cell's id is ``"C" .. col .. "L" .. row`` (e.g. ``C41L197``); sorted
-    as strings, ``C100L5`` comes before ``C41L197``. This is the order of
-    ``cs.cells`` for cs_moju (it equals the layer's order and its ``object_id_``
-    order), and the Lab21 golden needs it: the numeric column-major order differs
-    in 76 cell-years.
-    """
-    rows, cols = np.nonzero(np.asarray(mask, dtype=bool))
-    ids = np.array([f"C{c}L{r}" for r, c in zip(rows.tolist(), cols.tolist())])
-    idx = np.argsort(ids, kind="stable")
-    return np.asarray(np.ravel_multi_index((rows[idx], cols[idx]), np.shape(mask)), dtype=np.int64)
 
 
 class AllocationDClueSNeighOrdering(AllocationDClueSLike):

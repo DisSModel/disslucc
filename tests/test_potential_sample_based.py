@@ -78,7 +78,7 @@ def test_only_the_first_75_class_values_are_checked():
                 [SampleBasedSpec(attributes_class=["soil"]), SampleBasedSpec(), SampleBasedSpec()])
     pot = b.get("f_pot").ravel()
     # cells in TerraME id order: C0L0, C10L0, C11L0, ... -> the first 75 values seen in that order pass
-    from disslucc.components.allocation.clue_s_neigh_ordering import terrame_id_order
+    from disslucc.cellspace import terrame_id_order
     order = terrame_id_order(np.ones((1, n), dtype=bool))
     assert pot[order[:75]].tolist() == [1.0] * 75 and pot[order[75:]].tolist() == [0.0] * 5
 

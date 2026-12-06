@@ -174,7 +174,7 @@ Use the DOI of the release you used (Zenodo, badge above once published) and
 ```
 disslucc/
 ├── src/disslucc/
-│   ├── protocols.py, schemas.py
+│   ├── protocols.py, schemas.py, cellspace.py
 │   ├── components/     # same convention as the original repositories
 │   │   ├── demand/      #   shared continuous + discrete
 │   │   ├── potential/    #   one file per LuccME strategy (linear, logistic, spatial_lag, sample_based, ...)

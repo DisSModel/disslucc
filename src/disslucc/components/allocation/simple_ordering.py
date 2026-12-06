@@ -18,8 +18,8 @@ from typing import cast
 import numpy as np
 from dissmodel.geo import SyncRasterModel
 
+from ...cellspace import terrame_id_order
 from ...protocols import DemandProtocol
-from .clue_s_neigh_ordering import terrame_id_order
 from .lua_sort import lua_sort_indices
 
 

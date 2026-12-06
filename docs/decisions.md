@@ -1237,3 +1237,19 @@ released classes breaks users.
   exact O(n log n) version exists (a Fenwick tree for "insert at position").
 - `DemandExternalModel` and GAL neighbourhood files are not ported; no lab uses
   them.
+
+## TerraME's cell order in its own module; the Lua comparison runs in CI
+
+`terrame_id_order` was born in `allocation/clue_s_neigh_ordering.py` (Lab21) and
+then used by `simple_ordering.py`, `logistic.py` and `sample_based.py`, the two
+potentials through local imports to dodge a potential -> allocation dependency.
+It is a fact about TerraME's cellular space, not about one allocation, so it
+moved to `disslucc/cellspace.py`, with `exists_mask` (the "which cells exist"
+read that four potentials repeated). `clue_s_neigh_ordering` still re-exports
+`terrame_id_order`. The benchmark gives the same numbers in all 25 scenarios
+before and after.
+
+`lupa` went back to the `dev` extra. 0.5.0 removed it with the Lua differential
+tests; `tests/test_lua_sort.py` compares `lua_sort` with Lua 5.3 on random
+inputs with ties, and without `lupa` it was skipped in CI -- the one test that
+checks the port against Lua itself rather than against what we think Lua does.

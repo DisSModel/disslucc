@@ -25,7 +25,8 @@ component and the LuccME lab that checks it (in
 **Cell order.** Where LuccME's result depends on the order of `cs.cells` (ties
 in a sort, values carried from one cell to the next), the components take
 `cell_order` (flat raster indices) and default to TerraME's order: the cells'
-ids `"C{col}L{row}"` sorted as text (`C100L5` before `C41L197`).
+ids `"C{col}L{row}"` sorted as text (`C100L5` before `C41L197`). It is
+`disslucc.cellspace.terrame_id_order(mask)`, if you need it outside a component.
 
 ---
 

@@ -16,6 +16,7 @@ from __future__ import annotations
 import numpy as np
 from dissmodel.geo import SyncRasterModel
 
+from ...cellspace import exists_mask
 from .neighbourhood import neighbour_share
 
 
@@ -34,7 +35,7 @@ class PotentialDNeighSimpleRule(SyncRasterModel):
             self.backend.set(lu + "_pot", np.zeros(self.shape, dtype=np.float64))
 
     def execute(self) -> None:
-        exists = self.backend.arrays.get(self.mask_attr, np.ones(self.shape, dtype=bool)).astype(bool)
+        exists = exists_mask(self.backend, self.mask_attr, self.shape)
         for lu in self.land_use_types:
             share = neighbour_share(self.backend.get(lu), exists)
             self.backend.arrays[lu + "_pot"] = np.where(exists, share, 0.0)

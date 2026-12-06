@@ -26,6 +26,10 @@ Every LuccME lab now has its components here: disslucc-benchmark checks all
   cell's excess, as LuccME's `landUseNoData`.
 - `AllocationDClueSLike._on_iteration()`: a no-op hook called with each pass's
   classes.
+- `disslucc.cellspace`: `terrame_id_order` (TerraME's `cs.cells` order) and
+  `exists_mask`, shared by potentials and allocations.
+- `lupa` back in the `dev` extra: `tests/test_lua_sort.py` compares `lua_sort`
+  with Lua 5.3 itself, and now runs in CI instead of being skipped.
 
 ### Changed
 - `AllocationClueLike`: when a cell's other classes sum to more than 1, the
