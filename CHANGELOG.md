@@ -2,7 +2,7 @@
 
 All notable changes to `disslucc` are documented here.
 
-## [Unreleased]
+## [0.6.0] -- 2026-12-06
 
 Every LuccME lab now has its components here: disslucc-benchmark checks all
 21 against TerraME/LuccME, cell by cell and year by year (was 10 of 21).

@@ -2,7 +2,7 @@ name: Tests
 
 on:
   push:
-    branches: [main, feat/luccme-parity]   # long-lived parity branch; drop before merging
+    branches: [main]
   pull_request:
     branches: [main]
 
