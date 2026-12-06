@@ -89,6 +89,7 @@ allocation = AllocationClueLike(
         AllocationSpec(static=-1, min_value=0, max_value=1, min_change=0, max_change=1),
         AllocationSpec(static=1, min_value=0, max_value=1, min_change=0, max_change=1),
     ],
+    land_use_no_data="outros",   # as in LuccME: never absorbs a cell's excess
 )
 
 env.run()

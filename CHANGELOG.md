@@ -2,6 +2,45 @@
 
 All notable changes to `disslucc` are documented here.
 
+## [0.6.0] -- 2026-12-06
+
+Every LuccME lab now has its components here: disslucc-benchmark checks all
+21 against TerraME/LuccME, cell by cell and year by year (was 10 of 21).
+
+### Added
+- Potentials: `PotentialDInverseDistanceRule` (Lab11),
+  `PotentialDNeighInverseDistanceRule` (Lab12), `PotentialDNeighSimpleRule`
+  (Lab10), `PotentialDLogisticRegressionNeighAttract` (Lab14),
+  `PotentialDLogisticRegressionNeighAttractRepulsion` (Lab19, Lab20),
+  `PotentialDSampleBased` (Lab18), `PotentialCSampleBased` (Lab09),
+  `PotentialCSpatialLagLinearRegressionMix` (Lab08).
+- Allocations: `AllocationDSimpleOrdering` (Lab10-Lab13),
+  `AllocationDClueSNeighOrdering` (Lab19, Lab21).
+- Schemas: `InverseDistanceRuleSpec`, `NeighAttractSpec`, `SampleBasedSpec`,
+  `RoadsModelSpec`, `SpatialLagMixSpec`.
+- `components/potential/neighbourhood.py`: TerraME's default neighbourhood
+  (Moore, without the cell, existing cells only).
+- `components/allocation/lua_sort.py`: Lua 5.3's `table.sort`, so ties come
+  out in TerraME's order.
+- `AllocationClueLike(land_use_no_data=...)`: the class that never absorbs a
+  cell's excess, as LuccME's `landUseNoData`.
+- `AllocationDClueSLike._on_iteration()`: a no-op hook called with each pass's
+  classes.
+- `disslucc.cellspace`: `terrame_id_order` (TerraME's `cs.cells` order) and
+  `exists_mask`, shared by potentials and allocations.
+- `lupa` back in the `dev` extra: `tests/test_lua_sort.py` compares `lua_sort`
+  with Lua 5.3 itself, and now runs in CI instead of being skipped.
+
+### Changed
+- `AllocationClueLike`: when a cell's other classes sum to more than 1, the
+  excess is no longer clipped at 0, as in LuccME. No benchmark scenario
+  changes.
+- `spatial_lag_regression()` takes an optional `alternative` regression.
+
+### Fixed
+- `LuccContinuousExecutor` passes `land_use_no_data` to `AllocationClueLike`,
+  not only to the potential (the no-data class could absorb a cell's excess).
+
 ## [0.5.1] -- 2026-11-28
 
 ### Changed

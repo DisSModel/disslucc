@@ -125,6 +125,15 @@ scripts -- identical result (same checksum, same MAE, same F1).
 | `components/allocation/clue_s.py` | Faithful algorithm, **raster is new** | ported from `disslucc-discrete/components/allocation/vector/clue_s.py` (only vector existed) |
 | `components/potential/spatial_lag.py` | Yes, the Lua itself (LuccME `6244dd4`), **raster is new** | `luccme/lua/PotentialCSpatialLagRegression.lua` — no earlier Python port |
 | `components/allocation/saturation.py` | Yes, the Lua itself, quirks included (`BACKP` across cells), **raster is new** | `luccme/lua/AllocationCClueLikeSaturation.lua` — no earlier Python port |
+| `components/potential/inverse_distance.py` | Yes, the Lua itself (`PotentialDInverseDistanceRule`, `PotentialDNeighInverseDistanceRule`), same order of operations, **raster is new** | `luccme/lua/PotentialD(Neigh)InverseDistanceRule.lua` — no earlier Python port |
+| `components/potential/neigh_simple_rule.py` | Yes, the Lua itself (`PotentialDNeighSimpleRule`); the GAL-file option is not ported | `luccme/lua/PotentialDNeighSimpleRule.lua` |
+| `components/potential/neighbourhood.py` | TerraME's default neighbourhood (Moore, without the cell, existing cells only), confirmed by the Lab12 golden | TerraME `cs:createNeighborhood()` |
+| `components/potential/logistic.py` (`...NeighAttract`, `...NeighAttractRepulsion`) | Yes, the Lua itself, quirks included (`totalNeigh - 1`, elasticity through `tau`, the class carried across cells, `inf`/`nan` divisions) | `luccme/lua/PotentialDLogisticRegressionNeighAttract{,Repulsion}.lua` |
+| `components/potential/sample_based.py` | Yes, the Lua itself, quirks included (`avg = sum/(n+1)`, NaN mean → 1, 75 categorical values) | `luccme/lua/Potential{D,C}SampleBased.lua` |
+| `components/potential/spatial_lag.py` (`PotentialCSpatialLagLinearRegressionMix`) | Yes, the Lua itself (roads model, time = year, every cell in region 1) | `luccme/lua/PotentialCSpatialLagLinearRegressionMix.lua` |
+| `components/allocation/simple_ordering.py` | Yes, the Lua itself (cell count against an area demand) | `luccme/lua/AllocationDSimpleOrdering.lua` |
+| `components/allocation/clue_s_neigh_ordering.py` | Yes, the Lua itself: the "ordering" block moves `<lu>_out`, not the cells; classes equal `AllocationDClueSLike`'s | `luccme/lua/AllocationDClueSNeighOrdering.lua` |
+| `components/allocation/lua_sort.py` | Lua 5.3's `table.sort` (`ltablib.c`), step by step, so ties come out as in TerraME 2.0.1; identical to Lua 5.3 on random inputs | Lua 5.3 `ltablib.c` |
 | `validation/pontius.py` | New generalization | inspired by `disslucc-discrete/executors/lucc_validation_executor.py` (only had a binarized version) and matches the formula in `disslucc-continuous/executors/lucc_benchmark_executor.py::_metrics` (continuous, also not ported before) |
 
 **Detail that only shows up when comparing `disslucc-continuous`
@@ -135,6 +144,16 @@ Protocol. On `main` -- and here -- it reads
 `self.backend.get(lu + "_pot")` directly. More coupled, but it's what's
 in production; that's why `PotentialProtocol` here only declares
 `.modify()`, not `.get_potential()`.
+
+## Names: LuccME's, from the second wave on
+
+The first components were released with names of their own
+(`PotentialLinearRegression`, `AllocationClueLike`,
+`PotentialSpatialLagRegression`); they stay, because renaming released classes
+breaks users. Every component ported since keeps LuccME's name, `C`/`D` prefix
+included (`PotentialCSampleBased`, `AllocationDClueSNeighOrdering`), so a
+LuccME model reads across without a lookup table. Decided 2026-12-06, before
+0.6.0 froze the names (`decisions.md`).
 
 ## Why unify continuous and discrete
 

@@ -38,7 +38,7 @@ import numpy as np
 from dissmodel.geo import RasterBackend, SyncRasterModel
 
 from ...protocols import DemandProtocol
-from ...schemas import SpatialLagRegressionSpec
+from ...schemas import SpatialLagMixSpec, SpatialLagRegressionSpec
 
 MOORE = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
 LOG_OFFSET = 0.0001  # LuccME's "ANAP" offset for log-transformed classes
@@ -52,12 +52,16 @@ def spatial_lag_regression(
     valid: np.ndarray,
     no_data: np.ndarray | None = None,
     newconst: float | None = None,
+    alternative: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """``(reg, pot)`` of one class, on every cell (callers apply the region mask).
 
     ``past``: share of the class at the start of the step; ``valid``: cells
     that exist (LuccME cells); ``no_data``: share of the no-data class, or
-    None; ``newconst``: defaults to ``spec.const``.
+    None; ``newconst``: defaults to ``spec.const``; ``alternative``: ``(active,
+    value)`` -- where ``active`` and ``value`` differs from the regression,
+    both the regression and its limit become ``value`` before the log
+    back-transform and the clip (the Mix's ``roadsModel``).
     """
     past = np.asarray(past, dtype=np.float64)
     valid = np.asarray(valid, dtype=bool)
@@ -88,6 +92,11 @@ def spatial_lag_regression(
 
     reg = newconst + x + y
     limit = spec.const + x + y
+    if alternative is not None:
+        active, value = alternative
+        swap = np.asarray(active, dtype=bool) & (value != reg)
+        reg = np.where(swap, value, reg)
+        limit = np.where(swap, value, limit)
     if spec.is_log:
         reg = 10.0**reg - LOG_OFFSET
         limit = 10.0**limit - LOG_OFFSET
@@ -201,3 +210,115 @@ class PotentialSpatialLagRegression(SyncRasterModel):
         else:
             spec.newconst = spec.newconst + CONST_CHANGE * direction
         self.compute_potential(r_number, lu_idx)
+
+
+class PotentialCSpatialLagLinearRegressionMix(PotentialSpatialLagRegression):
+    """
+    RASTER port of LuccME's ``PotentialCSpatialLagLinearRegressionMix``
+    (``lua/PotentialCSpatialLagLinearRegressionMix.lua``), used by Lab08.
+
+    ``PotentialSpatialLagRegression`` plus, per class, an optional
+    ``roads_model`` (``RoadsModelSpec``). In each cell, at time ``t``::
+
+        roads = roads.const + sum(beta * x)          # no spatial lag
+        if t < alternate_model + 3:  use roads       # still in a 3-year window
+        if t == alternate_model + 3: alternate_model = 0
+        if any attr dropped (change < 0) or rose (change > 0) by more than
+           |change| since the previous step: alternate_model = t; use roads
+        else: keep the spatial-lag regression
+
+    ``roads`` replaces both the regression and its limit before the log
+    back-transform and the clip, as in the Lua.
+
+    Kept as in the Lua:
+
+    * ``t`` is LuccME's event time, the **year** (``start_year`` + steps), not
+      the step number. ``alternate_model`` starts at 0 in every cell (the Lua's
+      ``verify``), so a model whose times are below 3 is in the window from the
+      start;
+    * every cell is in region 1 (the Lua's ``verify`` sets ``cell.region = 1``),
+      whatever ``region_attr`` holds;
+    * "since the previous step": ``cell.past[attr]`` is the value at the last
+      ``synchronize``, which ``AllocationCClueLike`` does once per step. Here,
+      the attribute's value seen in the previous step (no change in the first).
+
+    In Lab08 nothing changes the drivers (no ``updateYears``), so the roads
+    model never switches there; ``tests/test_potential_spatial_lag_mix.py``
+    exercises it.
+    """
+
+    def setup(  # type: ignore[override]
+        self,
+        backend,
+        potential_data: list[list[SpatialLagMixSpec]],
+        demand: DemandProtocol,
+        land_use_types: list[str],
+        land_use_no_data: str | None = None,
+        region_attr: str = "region",
+        mask_attr: str = "mask",
+        *,
+        start_year: float | None = None,
+    ) -> None:
+        if start_year is None:
+            raise TypeError("start_year is required: LuccME's startTime, the year of the first step")
+        super().setup(backend, potential_data, demand, land_use_types, land_use_no_data,  # type: ignore[arg-type]
+                      region_attr, mask_attr)
+        self.start_year = start_year
+        # The Lua's verify: every cell in region 1 (kept apart from the shared region array).
+        self.region_attr = "_mix_region"
+        self.backend.set(self.region_attr, np.ones(self.shape, dtype=np.int32))
+        self.alternate_model = np.zeros(self.shape, dtype=np.float64)
+        attrs = sorted({a for region in potential_data for spec in region if spec.roads_model
+                        for a in spec.roads_model.attrs})
+        self._attr_past = {a: np.asarray(self.backend.get(a), dtype=np.float64).copy() for a in attrs}
+        self._attr_seen: dict[str, np.ndarray] | None = None
+
+    def time(self) -> float:
+        """LuccME's event time: ``start_year`` plus the steps run so far."""
+        return float(self.start_year + (self.env.now() - self.env.start_time))
+
+    def execute(self) -> None:
+        # cell.past[attr]: the value from the previous step (first step: no change).
+        if self._attr_seen is not None:
+            self._attr_past = self._attr_seen
+        super().execute()
+        self._attr_seen = {a: np.asarray(self.backend.get(a), dtype=np.float64).copy() for a in self._attr_past}
+
+    def _roads(self, roads) -> tuple[np.ndarray, np.ndarray]:
+        """``(active, value)`` of the roads model; updates ``alternate_model`` as the Lua does."""
+        t = self.time()
+        value = np.full(self.shape, float(roads.const))
+        for var, beta in roads.betas.items():
+            value = value + beta * np.asarray(self.backend.get(var), dtype=np.float64)
+        in_window = t < self.alternate_model + 3
+        self.alternate_model = np.where(~in_window & (t == self.alternate_model + 3), 0.0, self.alternate_model)
+        triggered = np.zeros(self.shape, dtype=bool)
+        for attr in roads.attrs:
+            diff = np.asarray(self.backend.get(attr), dtype=np.float64) - self._attr_past[attr]
+            triggered |= ((roads.change < 0) & (diff < 0) & (diff < roads.change)) | \
+                         ((roads.change > 0) & (diff > 0) & (diff > roads.change))
+        triggered &= ~in_window
+        self.alternate_model = np.where(triggered, t, self.alternate_model)
+        return in_window | triggered, value
+
+    def compute_potential(self, r_number: int, lu_idx: int) -> None:
+        lu = self.land_use_types[lu_idx]
+        spec = self.potential_data[r_number - 1][lu_idx]
+        assert isinstance(spec, SpatialLagMixSpec)
+        in_region = self.backend.get(self.region_attr) == r_number
+        if not in_region.any():
+            raise ValueError(f"Region {r_number} is not set into database.")
+        drivers = {name: self.backend.get(name) for name in spec.betas}
+        no_data = self.backend.get(self.land_use_no_data) if self.land_use_no_data else None
+        alternative = self._roads(spec.roads_model) if spec.roads_model is not None else None
+        reg, pot = spatial_lag_regression(
+            spec,
+            self.backend.get(lu + "_past"),
+            drivers,
+            self.backend.get(self.mask_attr) > 0,
+            no_data,
+            spec.newconst,
+            alternative,
+        )
+        self.backend.arrays[lu + "_reg"] = np.where(in_region, reg, self.backend.get(lu + "_reg"))
+        self.backend.arrays[lu + "_pot"] = np.where(in_region, pot, self.backend.get(lu + "_pot"))
