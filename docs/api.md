@@ -208,8 +208,15 @@ AllocationClueLike(
     max_elasticity: float = 1.5,
     allocation_data: list[AllocationSpec] | None = None,  # min/max per class, in land_use_types order
     cell_correction: bool = True,       # False reproduces TerraME (see below)
+    land_use_no_data: str | None = None,  # LuccME's landUseNoData (see below)
 )
 ```
+
+> `land_use_no_data`: when the classes other than `complementar_lu` sum to more
+> than 1 in a cell, `complementar_lu` becomes 0 and the excess is taken from the
+> largest of the others -- never from `land_use_no_data`, as in LuccME. Pass the
+> same no-data class you give the potential (e.g. `"outros"`); without it, every
+> class can absorb the excess. As in the Lua, the result is not clipped at 0.
 
 > `cell_correction=True` (default) runs `_correct_cell_change`, which brings
 > each cell's classes back to a total of 1. LuccME meant to do the same, but its

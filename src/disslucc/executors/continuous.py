@@ -98,6 +98,8 @@ class LuccContinuousExecutor(LuccExecutorBase):
             static=p["static"], complementar_lu=p["complementar_lu"], cell_area=cell_area,
             max_difference=float(p.get("max_difference", 1643)),
             allocation_data=[_alloc_from_dict(d) for d in p["allocation_data"]],
+            # LuccME's landUseNoData never absorbs a cell's excess (see AllocationClueLike._apply_complementar)
+            land_use_no_data=p.get("land_use_no_data"),
         )
 
         t0 = time.perf_counter()

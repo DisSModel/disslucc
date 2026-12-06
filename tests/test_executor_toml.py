@@ -40,11 +40,8 @@ def run_cli(module: str, toml: str, source: Path, demand: Path, out: Path) -> di
     return json.loads(record_path.read_text())
 
 
-def test_continuous_toml_equals_hand_built_record(tmp_path):
-    cli = run_cli("continuous", "lucc_continuous.toml", INPUT / "csAC.zip",
-                  INPUT / "examples_demand_lab1.csv", tmp_path / "cli" / "result.tif")
-
-    record = ExperimentRecord(
+def _continuous_record() -> ExperimentRecord:
+    return ExperimentRecord(
         model_name=LuccContinuousExecutor.name,
         source={"uri": str(INPUT / "csAC.zip")},
         parameters={
@@ -72,11 +69,37 @@ def test_continuous_toml_equals_hand_built_record(tmp_path):
             ],
         },
     )
+
+
+def test_continuous_toml_equals_hand_built_record(tmp_path):
+    cli = run_cli("continuous", "lucc_continuous.toml", INPUT / "csAC.zip",
+                  INPUT / "examples_demand_lab1.csv", tmp_path / "cli" / "result.tif")
+
+    record = _continuous_record()
     hand, _ = execute_lifecycle(LuccContinuousExecutor(), record)
 
     assert cli["status"] == hand.status == "completed"
     assert cli["source"]["checksum"] == hand.source.checksum
     assert cli["artifacts"]["output"] == hand.artifacts["output"]
+
+
+def test_continuous_executor_passes_no_data_to_the_allocation(monkeypatch):
+    """land_use_no_data reaches AllocationClueLike, not only the potential: LuccME never takes a
+    cell's excess from the no-data class (Lab09 in disslucc-benchmark is the first lab that needs it)."""
+    from disslucc.executors import continuous
+
+    seen: dict = {}
+    original = continuous.AllocationClueLike
+
+    def recording(*args, **kwargs):
+        seen.update(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(continuous, "AllocationClueLike", recording)
+    record = _continuous_record()
+    record.parameters["n_steps"] = 1
+    execute_lifecycle(LuccContinuousExecutor(), record)
+    assert seen["land_use_no_data"] == "outros"
 
 
 def test_discrete_toml_runs_and_is_reproducible(tmp_path):
