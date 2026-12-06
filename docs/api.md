@@ -11,6 +11,22 @@ import disslucc as d
 exposes everything below directly (`d.PotentialLinearRegression`, etc.)
 -- no need to import from submodules.
 
+**Names.** A component ported from a LuccME component keeps LuccME's name,
+with its `C` (continuous) or `D` (discrete) prefix -- `PotentialCSampleBased`
+is LuccME's `PotentialCSampleBased`, `AllocationDClueSNeighOrdering` is
+`AllocationDClueSNeighOrdering` -- so a LuccME model reads across directly.
+The first components ported keep the names they were released with
+(`PotentialLinearRegression` is LuccME's `PotentialCLinearRegression`,
+`AllocationClueLike` its `AllocationCClueLike`, `PotentialSpatialLagRegression`
+its `PotentialCSpatialLagRegression`). Each section below names its LuccME
+component and the LuccME lab that checks it (in
+[disslucc-benchmark](https://github.com/LambdaGeo/disslucc-benchmark)).
+
+**Cell order.** Where LuccME's result depends on the order of `cs.cells` (ties
+in a sort, values carried from one cell to the next), the components take
+`cell_order` (flat raster indices) and default to TerraME's order: the cells'
+ids `"C{col}L{row}"` sorted as text (`C100L5` before `C41L197`).
+
 ---
 
 ## Demand
@@ -184,6 +200,161 @@ Unlike `PotentialLinearRegression`, the constant adaptation **accumulates**
 `AllocationClueLikeSaturation`). The pure function `spatial_lag_regression()`
 in the same module computes one class, for tests and reuse.
 
+### `PotentialDInverseDistanceRule` (discrete) -- Lab11
+
+LuccME's `PotentialDInverseDistanceRule`. For each class, the sum over its
+drivers of `beta · const / x` (`const` where `x <= 0`), capped at 1; a class
+with no drivers gets 0. Reads neither the cell's class nor the step: the same
+potential every step. Writes `<lu>_pot` (float64).
+
+```python
+PotentialDInverseDistanceRule(
+    backend,
+    potential_data: list[list[InverseDistanceRuleSpec]],  # [region][class]
+    land_use_types: list[str],
+    region_attr: str = "region",
+)
+```
+
+### `PotentialDNeighInverseDistanceRule` (discrete) -- Lab12
+
+LuccME's `PotentialDNeighInverseDistanceRule`: `numNeigh / totalNeigh` (the
+share of the cell's Moore neighbours in the class) **plus** the rule above.
+Only the rule is capped at 1, so the potential can exceed 1, as in the Lua.
+
+```python
+PotentialDNeighInverseDistanceRule(
+    backend,
+    potential_data: list[list[InverseDistanceRuleSpec]],
+    land_use_types: list[str],
+    region_attr: str = "region",
+    mask_attr: str = "mask",                 # cells that exist
+)
+```
+
+The neighbourhood is TerraME's default (`cs:createNeighborhood()`): the 8 Moore
+neighbours, the cell itself excluded, only cells that exist -- a border cell
+has fewer than 8 (`components/potential/neighbourhood.py`: `neighbour_counts`,
+`neighbour_share`).
+
+### `PotentialDNeighSimpleRule` (discrete) -- Lab10
+
+LuccME's `PotentialDNeighSimpleRule`: `numNeigh / totalNeigh` (0 for a cell with
+no neighbour). No parameters. The shares take few values, so many cells tie;
+`AllocationDSimpleOrdering` breaks the ties as TerraME does.
+
+```python
+PotentialDNeighSimpleRule(backend, land_use_types: list[str], mask_attr: str = "mask")
+```
+
+LuccME's `filename` option (a GAL neighbourhood file) is not supported.
+
+### `PotentialDLogisticRegressionNeighAttract` (discrete) -- Lab14
+
+LuccME's `PotentialDLogisticRegressionNeighAttract`: the potential of
+`PotentialDLogisticRegression` (`prob + elasticity`), times
+`numNeigh / (totalNeigh · p)` when `numNeigh > totalNeigh · p - 1`
+(`p = perc_neighbors_use`; the `- 1` is the Lua's: with 8 neighbours and
+`p = 0.5` the factor applies from 4 neighbours on).
+
+```python
+PotentialDLogisticRegressionNeighAttract(
+    backend,
+    potential_data: list[list[NeighAttractSpec]],   # checked at setup
+    land_use_types: list[str],
+    region_attr: str = "region",
+    mask_attr: str = "mask",
+)
+```
+
+Kept as in the Lua: `totalNeigh · p == 0` (an isolated cell, or `p = 0`)
+divides by zero (`inf`/`nan`).
+
+### `PotentialDLogisticRegressionNeighAttractRepulsion` (discrete) -- Lab19, Lab20
+
+LuccME's `PotentialDLogisticRegressionNeighAttractRepulsion`. With
+`T = totalNeigh - 1`, `d = p · T` and `w = 0 if numNeigh < d else (numNeigh - d) / (T - d)`:
+
+```
+tau_<lu> = affinity[region][class of the cell][lu] · w     # written to the backend
+pot      = prob + elasticity · tau                          # elasticity only if the cell is in lu
+pot     *= numNeigh / (T · p)    if numNeigh > T · p - 1
+```
+
+`tau_<lu>` is what `AllocationDClueSLike` and `AllocationDClueSNeighOrdering`
+add to the potential, `(1 + tau) · pot`.
+
+```python
+PotentialDLogisticRegressionNeighAttractRepulsion(
+    backend,
+    potential_data: list[list[NeighAttractSpec]],
+    land_use_types: list[str],
+    region_attr: str = "region",
+    *,
+    affinity_matrix: list[list[list[float]]],   # [region][cell's class][class]; required
+    mask_attr: str = "mask",
+    cell_order: np.ndarray | None = None,       # cs.cells order (see "Cell order")
+)
+```
+
+Kept as in the Lua: `T` subtracts 1 from a neighbourhood that already excludes
+the cell, so `w` can exceed 1; the elasticity acts only through `tau`;
+divisions by zero give `inf`/`nan` (two Lab20 cells, NaN in TerraME too); a
+cell in no class takes the class of the previous cell in `cs.cells` order.
+
+### `PotentialDSampleBased` / `PotentialCSampleBased` -- Lab18 / Lab09
+
+LuccME's `PotentialDSampleBased` and `PotentialCSampleBased`. For each class,
+the *sample* is the region's cells currently in it (`== 1`, or `>=
+cell_use_percentage / 100` in the continuous version); a cell passes when each
+`attributes_perc` driver lies in the sample's [min, max] and each
+`attributes_class` value was seen in the sample, and then scores
+`min(mean of the positive |1 - |avg - x| / avg|, 1)`.
+
+```python
+PotentialDSampleBased(            # same signature for PotentialCSampleBased
+    backend,
+    potential_data: list[list[SampleBasedSpec]],
+    land_use_types: list[str],
+    region_attr: str = "region",
+    mask_attr: str = "mask",
+    cell_order: np.ndarray | None = None,
+)
+```
+
+`modify(r_number, lu_idx, direction)` is a no-op in the discrete version and
+adds `0.1 · direction` to the class's potential on every cell in the continuous
+one, as in the Lua. Kept as in the Lua: `avg = sum / (n + 1)`; no positive
+score gives `0/0 = NaN` and, since `NaN <= 1` is false, a potential of **1**;
+`avg <= 0` is divided by 0.1; only the first 75 categorical values are checked;
+the scores are written to every cell, not only the region's.
+
+### `PotentialCSpatialLagLinearRegressionMix` (continuous) -- Lab08
+
+LuccME's `PotentialCSpatialLagLinearRegressionMix`: `PotentialSpatialLagRegression`
+plus an optional `roads_model` per class (`SpatialLagMixSpec.roads_model`). A
+cell switches to the roads regression (`const + Σ beta·x`, no spatial lag) for
+3 years once one of its `attrs` drops (`change < 0`) or rises (`change > 0`) by
+more than `|change|` from the previous step; `change = 0` never switches.
+
+```python
+PotentialCSpatialLagLinearRegressionMix(
+    backend,
+    potential_data: list[list[SpatialLagMixSpec]],
+    demand,
+    land_use_types: list[str],
+    land_use_no_data: str | None = None,
+    region_attr: str = "region",              # ignored: every cell is in region 1, as in the Lua
+    mask_attr: str = "mask",
+    *,
+    start_year: float,                        # required: LuccME's startTime (a year)
+)
+```
+
+The roads model compares years: its time is `start_year` plus the steps run
+(LuccME's event time), not the step number -- with the step number the 3-year
+window would open at the start.
+
 ## Allocation
 
 ### `AllocationClueLike` (continuous)
@@ -309,6 +480,55 @@ AllocationClueLikeSaturation(
 > `iterations_per_step` and `max_error_per_step` record, per step, what LuccME
 > logs as "Number of iterations" and "Maximum error".
 
+### `AllocationDSimpleOrdering` (discrete) -- Lab10 to Lab13
+
+LuccME's `AllocationDSimpleOrdering`. No convergence loop: each class, in
+`land_use_types` order (except `land_use_no_data`), takes the not-yet-allocated
+cells with the highest `<lu>_pot`, as many as its demand; `max_difference` only
+checks `Σ|demand - allocated|` afterwards (`RuntimeError` where LuccME exits).
+
+```python
+AllocationDSimpleOrdering(
+    backend,
+    demand,                                  # DemandProtocol
+    land_use_types: list[str],
+    land_use_no_data: str | None = None,     # cells in it never change
+    cell_area: float = 1.0,
+    max_difference: float = 0.0,
+    cell_order: np.ndarray | None = None,    # cs.cells order (see "Cell order")
+)
+```
+
+Ties are broken as in TerraME: the candidates, in `cs.cells` order, are sorted
+with a step-by-step port of Lua 5.3's `table.sort` (`allocation/lua_sort.py`), a
+quicksort, not stable. If Lua would have drawn a clock-based pivot (very
+unbalanced partitions) the order cannot be reproduced, not even by TerraME,
+and a `RuntimeWarning` says so. Kept as in the Lua: the number of cells taken
+is compared with a demand in area units (`j <= dem` and `j <= n · cellArea`).
+After a run, `difference_per_step` lists `Σ|demand - allocated|` per step.
+
+### `AllocationDClueSNeighOrdering` (discrete) -- Lab19, Lab21
+
+LuccME's `AllocationDClueSNeighOrdering`: `AllocationDClueSLike` (same
+arguments) plus the Lua's "ordering" block, which runs once per step before the
+convergence loop. Read literally, the block does not order the cells: it swaps
+the `<lu>_out` values upward while cell k's `(1 + tau) · pot` beats the cell
+above. So **the classes are the same as `AllocationDClueSLike`'s**; what differs
+is `<lu>_out`, LuccME's output, which this class writes.
+
+```python
+AllocationDClueSNeighOrdering(
+    backend, demand, land_use_types, transition_matrix,   # as AllocationDClueSLike
+    ...,
+    cell_order: np.ndarray | None = None,                  # cs.cells order (see "Cell order")
+)
+```
+
+LuccME's `changeUse` writes `_out` only for a cell's class before and after
+each pass, so the other classes keep the block's values: `<lu>_out` can sum
+to more or less than 1 in a cell (428 cell-years in Lab21, 2,052 in Lab19,
+all reproduced).
+
 ## Validation
 
 ### `pontius_millones(pred, ref) -> dict`
@@ -390,6 +610,32 @@ class SaturationAllocationSpec:
     max_change: float = 1.0
     change_limiar_value: float = 1.0      # saturation above this limits the change...
     max_change_above_limiar: float = 0.0  # ...to half, or to this
+
+@dataclass
+class InverseDistanceRuleSpec:            # PotentialD(Neigh)InverseDistanceRule
+    const: float
+    betas: dict[str, float] = {}
+
+@dataclass
+class NeighAttractSpec(LogisticRegressionSpec):   # ...NeighAttract, ...NeighAttractRepulsion
+    perc_neighbors_use: float             # keyword-only, required
+
+@dataclass
+class SampleBasedSpec:                    # PotentialDSampleBased, PotentialCSampleBased
+    cell_use_percentage: float = 100.0    # continuous only: share (%) above which a cell is in the sample
+    attributes_perc: list[str] = []       # continuous drivers: [min, max] range and distance to the mean
+    attributes_class: list[str] = []      # categorical drivers: value seen in the sample
+
+@dataclass
+class RoadsModelSpec:                     # SpatialLagMixSpec.roads_model
+    attrs: list[str] = []                 # drivers whose change switches the model
+    const: float = 0.0
+    change: float = 0.0                   # < 0: a drop beyond |change|; > 0: a rise; 0: never
+    betas: dict[str, float] = {}
+
+@dataclass
+class SpatialLagMixSpec(SpatialLagRegressionSpec):   # PotentialCSpatialLagLinearRegressionMix
+    roads_model: RoadsModelSpec | None = None
 ```
 
 ---
@@ -426,6 +672,11 @@ Not imported by `import disslucc` (heavier import, pulls in
 ```python
 from disslucc.executors import LuccContinuousExecutor, LuccDiscreteExecutor
 ```
+
+Each executor builds one fixed combination (continuous: linear + CLUE;
+discrete: logistic + CLUE-S; saturation: spatial lag + saturation) -- see
+`executors/base.py` for why they do not try to cover every combination. The
+other components (Lab08 to Lab21) are used from a script.
 
 ### `LuccExecutorBase`
 

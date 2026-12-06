@@ -11,11 +11,35 @@ continuous (CLUE-like), discrete (CLUE-S-like), spatial-lag potential,
 saturation, and demand computed from land-use layers. It is an alternative
 that you can run next to TerraME/LuccME, not a replacement for them.
 
-**Agreement with TerraME/LuccME** (iteration counts, per-year error, timings,
-10 of the 21 LuccME labs so far) is checked in
-[LambdaGeo/disslucc-benchmark](https://github.com/LambdaGeo/disslucc-benchmark),
-which pins the release of disslucc it ran against. This repository is the
-package and the examples to learn it with.
+**Agreement with TerraME/LuccME** (iteration counts, per-year error, timings)
+is checked in
+[LambdaGeo/disslucc-benchmark](https://github.com/LambdaGeo/disslucc-benchmark)
+on **all 21 LuccME labs**, cell by cell and year by year, and the benchmark
+pins the release of disslucc it ran against. This repository is the package
+and the examples to learn it with.
+
+| LuccME component | disslucc | Labs |
+|---|---|---|
+| `DemandPreComputedValues`, `DemandComputeTwoDates`, `DemandComputeThreeDates` | same names | all |
+| `PotentialCLinearRegression` | `PotentialLinearRegression` | 01 |
+| `PotentialCSpatialLagRegression` | `PotentialSpatialLagRegression` | 02–07 |
+| `PotentialCSpatialLagLinearRegressionMix` | same name | 08 |
+| `PotentialCSampleBased`, `PotentialDSampleBased` | same names | 09, 18 |
+| `PotentialDNeighSimpleRule` | same name | 10 |
+| `PotentialDInverseDistanceRule`, `PotentialDNeighInverseDistanceRule` | same names | 11, 12 |
+| `PotentialDLogisticRegression` | same name | 13, 15–17, 21 |
+| `PotentialDLogisticRegressionNeighAttract` | same name | 14 |
+| `PotentialDLogisticRegressionNeighAttractRepulsion` | same name | 19, 20 |
+| `AllocationCClueLike` | `AllocationClueLike` | 01, 02, 04, 05, 07–09 |
+| `AllocationCClueLikeSaturation` | `AllocationClueLikeSaturation` | 03, 06 |
+| `AllocationDSimpleOrdering` | same name | 10–13 |
+| `AllocationDClueSLike` | same name | 14–18, 20 |
+| `AllocationDClueSNeighOrdering` | same name | 19, 21 |
+
+Not ported: `DemandExternalModel` (demand from another model) and the GAL
+neighbourhood files of the neighbourhood potentials; no lab uses them. The
+executors build fixed combinations; the other components are used from a
+script ([docs/api.md](docs/api.md)).
 
 ## Migration status: becoming the single successor repository
 
@@ -153,8 +177,8 @@ disslucc/
 │   ├── protocols.py, schemas.py
 │   ├── components/     # same convention as the original repositories
 │   │   ├── demand/      #   shared continuous + discrete
-│   │   ├── potential/    #   linear.py (continuous) + logistic.py (discrete)
-│   │   └── allocation/   #   clue.py (continuous) + clue_s.py (discrete)
+│   │   ├── potential/    #   one file per LuccME strategy (linear, logistic, spatial_lag, sample_based, ...)
+│   │   └── allocation/   #   clue.py, clue_s.py, saturation.py, simple_ordering.py, clue_s_neigh_ordering.py
 │   ├── validation/      # Pontius & Millones metrics, naive baseline (outside components/, see architecture.md)
 │   └── executors/        # ModelExecutor -- automatic provenance, second entry point
 ├── examples/          # ready-made scripts: synthetic, real data, executor, TOML configs

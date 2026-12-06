@@ -1108,3 +1108,132 @@ In the same pass, the spatial lag's private shift helper gave way to
 convention, and the Moore neighbourhood is symmetric, so the sums are the
 same (the golden and Lua-differential tests pass unchanged).
 
+
+## LuccME parity: the other 11 components, Lab08 to Lab21 (2026-11-29 to 2026-12-04)
+
+With these, every LuccME lab has its components in disslucc, and
+disslucc-benchmark checks all 21 against TerraME cell by cell and year by
+year (`feat/luccme-parity` in both repositories). New: `AllocationDSimpleOrdering`,
+`AllocationDClueSNeighOrdering`, `PotentialDInverseDistanceRule`,
+`PotentialDNeighInverseDistanceRule`, `PotentialDNeighSimpleRule`,
+`PotentialDLogisticRegressionNeighAttract`,
+`PotentialDLogisticRegressionNeighAttractRepulsion`, `PotentialDSampleBased`,
+`PotentialCSampleBased`, `PotentialCSpatialLagLinearRegressionMix`. The method
+was the same for each: port the Lua literally, run the lab in the benchmark,
+and when a number does not match, find the line of Lua that explains it before
+changing anything. The entries below are what that turned up.
+
+**The quirks stay.** Where the Lua does something odd -- `avg = sum / (n + 1)`
+in SampleBased, `totalNeigh - 1` on a neighbourhood that already excludes the
+cell in NeighAttractRepulsion, the elasticity only through `tau`, a cell's
+class carried over to the next cell, a cell count compared with an area
+demand in SimpleOrdering, divisions by zero that give NaN -- it is reproduced
+and documented in the docstring, not fixed. Same reasoning as
+`cell_correction`: the goldens are TerraME's results, and a "fixed" quirk
+shows up as a mismatch that hides real porting errors. Where a lab would not
+notice the fix, the benchmark was used to show that it does: with `sum / n`
+in SampleBased, Lab18's `f_pot` is 2.5e-4 off; without the neighbour factor in
+NeighAttract, Lab14's `f_pot` differs in 34,357 cell-years.
+
+## TerraME's default neighbourhood, confirmed (Lab12)
+
+`cs:createNeighborhood()` with no arguments: the 8 Moore neighbours, **the cell
+itself excluded**, and only cells that exist (a border cell of an irregular
+cellular space has fewer than 8). The Lab12 golden shows it directly: border
+cells have neighbour shares like k/3 and k/5. It lives in
+`components/potential/neighbourhood.py` (`neighbour_counts`, `neighbour_share`)
+and serves Lab10, Lab12, Lab14, Lab19 and Lab20.
+
+## `cs.cells` order is the text order of the cell ids (Lab21)
+
+Some results depend on the order TerraME visits the cells: ties in a sort, the
+"ordering" block of `AllocationDClueSNeighOrdering`, a variable carried from
+one cell to the next. For cs_moju that order is the layer's, which equals its
+`object_id_` order and the ids `"C{col}L{row}"` **sorted as text**
+(`C100L5` before `C41L197`). The numeric column-major order, which the golden
+CSVs appear to follow, leaves 76 cell-years of Lab21 wrong. The components
+default to the text order (`terrame_id_order`), computed from row and column
+alone, and take `cell_order=` for a cellular space stored in another order.
+
+## Lua 5.3's `table.sort`, ported (Lab10)
+
+Lab10's neighbour shares take some 20 values, and TerraME picks part of each
+tie block (25 of 59 tied cells in 2000, for example). Its `Trajectory` sorts
+with Lua 5.3's `table.sort(cells, greater)`: a quicksort, not stable, but
+deterministic. Run on Lab10's own potentials, in `cs.cells` order, Lua 5.3 (via
+`lupa`) picks exactly TerraME's cells in all six years. So
+`components/allocation/lua_sort.py` ports `auxsort`/`partition` from
+`ltablib.c` step by step, and `AllocationDSimpleOrdering` sorts with it instead
+of a stable sort: 0 cell-years differ, against 498 with a stable sort. Without
+ties the two give the same result, and the 24 benchmark scenarios were
+bit-identical before and after the change.
+
+One part cannot be reproduced: after a very unbalanced partition, Lua 5.3 draws
+the pivot from `clock()` and `time()`, so not even TerraME repeats its own
+result. The port keeps the middle pivot and reports it (`LuaSort.randomized`);
+the allocation warns. It does not happen in Lab10.
+
+Rejected: validating Lab10 by area only, or ignoring tie blocks. The exact
+criterion was reachable, and a weaker one would have hidden a wrong tie order
+in any future lab.
+
+## The "ordering" block of `AllocationDClueSNeighOrdering` orders nothing (Lab21, Lab19)
+
+Read literally, the block swaps the `<lu>_out` values of neighbouring cells
+in the list while cell k's `(1 + tau) · pot` -- never updated in the loop --
+beats the cell above; the potentials and the cells stay where they are. The
+convergence loop then decides each class from `cell[lu]` and the potentials,
+exactly as `AllocationDClueSLike`, so **the classes are DClueSLike's**; only
+`<lu>_out` differs, because `changeUse` rewrites `_out` only for a cell's class
+before and after each pass. The goldens record `_out`, and they show it: 428
+cell-years of Lab21 and 2,052 of Lab19 have `_out` that do not sum to 1, all
+reproduced. The literal block is O(n²); the port finds each cell's stop with a
+monotonic stack (the keys never move) and only the rotations stay sequential.
+
+## `AllocationClueLike`: the excess never comes from `landUseNoData` (Lab09)
+
+When a cell's classes other than `complementar_lu` sum to more than 1, LuccME
+sets the complementary class to 0 and takes the excess from the largest of the
+others, skipping `landUseNoData`, with no clip at 0. `AllocationClueLike` never
+received `land_use_no_data`, so the no-data class could absorb it (an earlier
+entry had already flagged the branch as dead code), and it clipped at 0. Lab09
+is the first lab that reaches the branch: csAC cells whose `f` runs out while
+`d` keeps growing; TerraME holds `outros` and stops `d` at `1 - outros`. Fixed
+with a new `land_use_no_data` parameter (default None, the old choice of class)
+and no clip. The other 22 benchmark scenarios were bit-identical before and
+after. A review on 2026-12-06 found that `LuccContinuousExecutor` and
+`examples/run_continuous_real_data.py` still did not pass it; they do now, and
+a test checks the executor.
+
+## `PotentialCSpatialLagLinearRegressionMix`: the time is the year (Lab08)
+
+The roads model keeps a cell on another regression for 3 years:
+`currentTime < alternate_model + 3`, with `alternate_model` starting at 0. In
+LuccME `currentTime` is the event time, a year; in disslucc a step number.
+Read as a step, the window opens at the start, and Lab08 is 0.71 off. So the
+component takes `start_year` (named so because dissmodel's `Model` already takes
+`start_time`). Lab08 never switches the roads model (no `updateYears`, so
+`rodovias` never changes): the golden checks the rest, and synthetic tests
+exercise the roads model.
+
+## Names: LuccME's, `C`/`D` prefix included (2026-12-06)
+
+The new components keep LuccME's names; the first ones keep the names they were
+released with (`PotentialLinearRegression`, `AllocationClueLike`,
+`PotentialSpatialLagRegression`). Considered: aliases in one style for all,
+before 0.6.0 froze the names. Rejected for now: LuccME's names make a LuccME
+model read across directly -- the people the labs are for -- and renaming
+released classes breaks users.
+
+## Left open after the parity work
+
+- `modify()` of `PotentialCSampleBased` and `PotentialCSpatialLagLinearRegressionMix`
+  has unit tests but no golden: in Lab08 and Lab09 TerraME accepts the first
+  pass, so it is never called. Goldens with a smaller `maxDifference` (as
+  `lab01_md1643`) would check it.
+- Scale: for the labs (about 6,000 cells) the helpers take under 0.02 s, but at
+  a million cells `lua_sort` takes 3.5 s and `bubble_out` 2.6 s per class per
+  step, and `bubble_out` is quadratic in its worst case (ascending keys). An
+  exact O(n log n) version exists (a Fenwick tree for "insert at position").
+- `DemandExternalModel` and GAL neighbourhood files are not ported; no lab uses
+  them.
